@@ -1,5 +1,10 @@
 {
   "lo-que-vendemos-y-compramos": {
+    "pedido": {
+      "desde": "2015-01-01",
+      "calculo": "valor",
+      "frecuencia": null
+    },
     "frecuencia": "mensual",
     "series": [
       {
@@ -9,7 +14,9 @@
         "descripcion": "Exportaciones totales. En millones de dólares.",
         "fuente": "INDEC",
         "unidad": "Millones de dólares",
-        "ultimo_dato": "2026-11-01"
+        "frecuencia": "mensual",
+        "ultimo_dato": "2026-11-01",
+        "estado": null
       },
       {
         "id": "importaciones",
@@ -18,9 +25,10 @@
         "descripcion": "Importaciones totales. En millones de dólares.",
         "fuente": "INDEC",
         "unidad": "Millones de dólares",
-        "ultimo_dato": "2026-11-01"
+        "frecuencia": "mensual",
+        "ultimo_dato": "2026-11-01",
+        "estado": null
       }
-    ],
-    "actualizado": "2026-12-25"
+    ]
   }
 }
