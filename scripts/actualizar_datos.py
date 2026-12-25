@@ -4,7 +4,7 @@ Nada se pisa hasta tener la respuesta completa y revisada: si algo falla, quedan
 La clave se lee del entorno (ARGENTINA_DATA_API_KEY) y nunca se escribe ni se muestra.
 """
 import csv
-import datetime
+import http.client
 import io
 import json
 import os
@@ -17,10 +17,10 @@ import urllib.request
 import configuracion
 
 URL = os.environ.get("ARGENTINA_DATA_URL", "https://argentinadata.mymcps.dev/api/v1/series")
-PLANTILLA = "abenassi/tablero-datos-argentinos"
 CARPETA = "datos"
 INDICE = "series.json"
 ESPERAS = (3, 10)  # segundos antes de cada reintento
+FRECUENCIAS = ("diaria", "semanal", "quincenal", "mensual", "bimestral", "trimestral", "cuatrimestral", "semestral", "anual")  # de más a menos seguido
 DONDE_SECRETO = "Settings > Secrets and variables > Actions, con el nombre ARGENTINA_DATA_API_KEY"
 
 
@@ -55,12 +55,27 @@ def avisar(nivel, texto):
             f.write(f"- {'❌' if nivel == 'error' else '⚠️' if nivel == 'warning' else 'ℹ️'} {texto}\n")
 
 
+class RespuestaIlegible(Exception):
+    pass
+
+
 def _cuerpo(respuesta):
     try:
         datos = json.loads(respuesta.read().decode("utf-8"))
-        return datos if isinstance(datos, dict) else {}
-    except (ValueError, OSError):
+    except (ValueError, OSError, http.client.HTTPException):
+        raise RespuestaIlegible from None
+    if not isinstance(datos, dict):
+        raise RespuestaIlegible
+    return datos
+
+
+def _cuerpo_del_error(e):
+    try:
+        return _cuerpo(e)
+    except RespuestaIlegible:
         return {}
+    finally:
+        e.close()
 
 
 def consultar(grafico, clave, esperar=time.sleep):
@@ -81,10 +96,13 @@ def consultar(grafico, clave, esperar=time.sleep):
     for intento in range(len(ESPERAS) + 1):
         try:
             with _abrir(pedido, timeout=60) as respuesta:
-                return _cuerpo(respuesta)
+                datos = _cuerpo(respuesta)
+            if isinstance(datos.get("series"), list):
+                return datos
+            raise RespuestaIlegible
         except urllib.error.HTTPError as e:
-            datos = _cuerpo(e)
-            e.close()
+            datos = _cuerpo_del_error(e)
+            codigo = e.code
             if e.code == 401:
                 raise CorteTotal(
                     "Argentina Data no reconoce tu clave: puede estar vencida, revocada o mal copiada. Copiala de nuevo "
@@ -97,13 +115,18 @@ def consultar(grafico, clave, esperar=time.sleep):
             if e.code != 429 and e.code < 500:
                 detalle = str(datos.get("error") or datos.get("message") or "")
                 if detalle.startswith("No se encontró ninguna"):
-                    return {"no_encontradas": [s["id"] for s in grafico["series"]]}
+                    return {"no_encontradas": [s["id"] for s in grafico["series"]], "warnings": [detalle]}
                 raise FallaDeGrafico(detalle or f"la consulta fue rechazada (código {e.code}).") from None
             motivo = f"el servicio respondió con el código {e.code}"
-        except (urllib.error.URLError, OSError):
-            motivo = "no hubo conexión"
+        except RespuestaIlegible:
+            codigo, motivo = None, "la respuesta llegó incompleta"
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
+            codigo, motivo = None, "no hubo conexión"
         if intento < len(ESPERAS):
             esperar(ESPERAS[intento])
+    if codigo in (500, 504):  # falló esta consulta; las de los otros gráficos pueden andar
+        raise FallaDeGrafico(f"el servicio no pudo responder esta consulta (código {codigo}), en {len(ESPERAS) + 1} intentos. "
+                             "Si se repite, probá con menos series o un «desde» más reciente.")
     raise CorteTotal(f"No se pudo consultar Argentina Data: {motivo}, en {len(ESPERAS) + 1} intentos. "
                      "Suele arreglarse solo en la próxima actualización.")
 
@@ -149,6 +172,18 @@ def puntos(bloque):
     return [p for p in bloque.get("datos") or [] if valor(p) is not None and not p.get("periodo_incompleto")]
 
 
+def frecuencia_de(grafico, bloque):
+    """Cada cuánto trae datos el bloque. Pedir una frecuencia más corta que la de la fuente no agrega datos."""
+    opciones = [f for f in (grafico["frecuencia"], str(bloque.get("frecuencia_original") or "").lower()) if f in FRECUENCIAS]
+    return max(opciones, key=FRECUENCIAS.index, default="diaria")
+
+
+def estado_de(bloque):
+    if bloque.get("activa") is False:
+        return "discontinuada"
+    return "atrasada" if bloque.get("dato_atrasado") is True else None
+
+
 def armar(grafico, bloques):
     """(texto del CSV, ficha del gráfico)."""
     nombres = [s["nombre"] for s in grafico["series"]]
@@ -162,7 +197,8 @@ def armar(grafico, bloques):
     for fecha in sorted(filas):
         escritor.writerow([fecha, *filas[fecha]])
     ficha = {
-        "frecuencia": grafico["frecuencia"] or str(bloques[0].get("frecuencia_original") or ""),
+        "pedido": pedido_de(grafico),
+        "frecuencia": min((frecuencia_de(grafico, b) for b in bloques), key=FRECUENCIAS.index),
         "series": [{
             "id": s["id"],
             "nombre": s["nombre"],
@@ -170,7 +206,9 @@ def armar(grafico, bloques):
             "descripcion": b.get("descripcion") or b.get("nombre"),
             "fuente": b.get("fuente"),
             "unidad": b.get("unidad"),
+            "frecuencia": frecuencia_de(grafico, b),
             "ultimo_dato": str(puntos(b)[-1]["fecha"])[:10],
+            "estado": estado_de(b),
         } for s, b in zip(grafico["series"], bloques)],
     }
     return salida.getvalue(), ficha
@@ -190,10 +228,53 @@ def _escribir(ruta, texto):
     os.replace(ruta + ".nuevo", ruta)
 
 
-def actualizar(config, clave, carpeta=CARPETA, hoy=None, esperar=time.sleep):
+def pedido_de(grafico):
+    return {c: grafico[c] for c in ("desde", "calculo", "frecuencia")}
+
+
+def datos_por_serie(texto):
+    """Cuántos datos trae cada columna de un CSV."""
+    filas = list(csv.reader(io.StringIO(texto)))[1:]
+    return [sum(1 for celda in columna if celda) for columna in list(zip(*filas))[1:]]
+
+
+def controlar_retroceso(grafico, anterior, texto_anterior, texto, ficha):
+    """Una respuesta con menos datos que la guardada, para el mismo pedido, no la pisa."""
+    if not anterior or not texto_anterior or anterior.get("pedido") != ficha["pedido"]:
+        return
+    antes, ahora = anterior["series"], ficha["series"]
+    if [s["id"] for s in antes] != [s["id"] for s in ahora]:
+        return
+    for a, b in zip(antes, ahora):
+        if a["serie_id"] != b["serie_id"]:
+            avisar("warning", f"Gráfico «{grafico['titulo']}»: «{b['id']}» ahora trae otra serie: «{b['descripcion']}» ({b['serie_id']}). "
+                              f"Antes era «{a['descripcion']}» ({a['serie_id']}).")
+            return
+    menos = any(n < 0.9 * a for a, n in zip(datos_por_serie(texto_anterior), datos_por_serie(texto)))
+    if menos or any(b["ultimo_dato"] < a["ultimo_dato"] for a, b in zip(antes, ahora)):
+        raise FallaDeGrafico("llegaron menos datos que los que ya estaban guardados, así que se conservan los anteriores. "
+                             f"Si el cambio es correcto, borrá {CARPETA}/{grafico['archivo']}.csv y volvé a correr la actualización.")
+
+
+def advertir(grafico, bloques, ficha):
+    donde = f"Gráfico «{grafico['titulo']}»"
+    for s, b in zip(ficha["series"], bloques):
+        if (b.get("resuelto_desde") or {}).get("confianza") == "media":
+            avisar("warning", f"{donde}: «{s['id']}» se interpretó como «{s['descripcion']}». Si es la que querés, poné su id exacto: {s['serie_id']}.")
+        if s["estado"] == "discontinuada":
+            avisar("warning", f"{donde}: la fuente dejó de publicar «{s['nombre']}»; su último dato es del {s['ultimo_dato']}.")
+        elif s["estado"] == "atrasada":
+            avisar("warning", f"{donde}: «{s['nombre']}» está atrasada; su último dato es del {s['ultimo_dato']}.")
+    if len({s["unidad"] for s in ficha["series"]}) > 1:
+        avisar("warning", f"{donde}: las series están en unidades distintas y comparten un solo eje. "
+                          "Conviene separarlas en dos gráficos o usar «calculo: variacion_anual».")
+    if len({s["frecuencia"] for s in ficha["series"]}) > 1:
+        avisar("warning", f"{donde}: las series se publican con frecuencias distintas. Con «frecuencia: trimestral» (o la más larga) quedan parejas.")
+
+
+def actualizar(config, clave, carpeta=CARPETA, esperar=time.sleep):
     """Devuelve la lista de errores. Un gráfico que falla conserva sus datos; los demás se actualizan."""
     os.makedirs(carpeta, exist_ok=True)
-    hoy = hoy or datetime.date.today().isoformat()
     ruta_indice = os.path.join(carpeta, INDICE)
     indice = json.loads(_leer(ruta_indice) or "{}")
     nuevo, errores, corte = {}, [], False
@@ -203,9 +284,15 @@ def actualizar(config, clave, carpeta=CARPETA, hoy=None, esperar=time.sleep):
             nuevo[g["archivo"]] = anterior
         if corte:
             continue
+        ruta = os.path.join(carpeta, g["archivo"] + ".csv")
+        guardado = _leer(ruta)
         try:
-            bloques = bloques_en_orden(g, consultar(g, clave, esperar))
+            respuesta = consultar(g, clave, esperar)
+            for nota in respuesta.get("warnings") or []:
+                print(f"  Nota de Argentina Data: {_escapar(str(nota))}")
+            bloques = bloques_en_orden(g, respuesta)
             texto, ficha = armar(g, bloques)
+            controlar_retroceso(g, anterior, guardado, texto, ficha)
         except CorteTotal as e:
             errores.append(str(e))
             corte = True
@@ -213,23 +300,13 @@ def actualizar(config, clave, carpeta=CARPETA, hoy=None, esperar=time.sleep):
         except FallaDeGrafico as e:
             errores.append(f"Gráfico «{g['titulo']}»: {e}")
             continue
-        for s, b in zip(g["series"], bloques):
-            if (b.get("resuelto_desde") or {}).get("confianza") == "media":
-                avisar("warning", f"Gráfico «{g['titulo']}»: «{s['id']}» se interpretó como «{b.get('descripcion') or b.get('nombre')}». "
-                                  f"Si es la que querés, poné su id exacto: {b.get('serie_id')}.")
-            if b.get("recorte"):
-                avisar("warning", f"Gráfico «{g['titulo']}»: «{s['nombre']}» tiene demasiados datos y llegó resumida. "
-                                  "Elegí un «desde» más reciente o una «frecuencia» más larga.")
-        if len({str(b.get("unidad")) for b in bloques}) > 1:
-            avisar("warning", f"Gráfico «{g['titulo']}»: las series están en unidades distintas y comparten un solo eje. "
-                              "Conviene separarlas en dos gráficos o usar «calculo: variacion_anual».")
-        ruta = os.path.join(carpeta, g["archivo"] + ".csv")
-        sin_fecha = {k: v for k, v in (anterior or {}).items() if k != "actualizado"}
-        igual = _leer(ruta) == texto and sin_fecha == ficha
-        ficha["actualizado"] = anterior["actualizado"] if igual else hoy
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+            errores.append(f"Gráfico «{g['titulo']}»: la respuesta no tiene la forma esperada ({type(e).__name__}).")
+            continue
+        advertir(g, bloques, ficha)
         _escribir(ruta, texto)
         nuevo[g["archivo"]] = ficha
-        print(f"{g['titulo']}: {'sin cambios' if igual else 'actualizado'}")
+        print(f"{g['titulo']}: {'sin cambios' if guardado == texto and anterior == ficha else 'actualizado'}")
     # Lo que ya no está en tablero.yml se borra recién cuando todo lo demás salió bien.
     if errores:
         nuevo = {**indice, **nuevo}
@@ -249,7 +326,13 @@ def main():
         return 1
     clave = os.environ.get("ARGENTINA_DATA_API_KEY", "").strip()
     if not clave:
-        if os.environ.get("GITHUB_EVENT_NAME") == "push" or os.environ.get("GITHUB_REPOSITORY") == PLANTILLA:
+        # Un repo recién copiado trae los datos de ejemplo: ahí no hay nada que corregir todavía.
+        indice = json.loads(_leer(os.path.join(CARPETA, INDICE)) or "{}")
+        completo = all(
+            g["archivo"] in indice and indice[g["archivo"]].get("pedido") == pedido_de(g)
+            and [s["id"] for s in indice[g["archivo"]]["series"]] == [s["id"] for s in g["series"]]
+            for g in config["graficos"])
+        if os.environ.get("GITHUB_EVENT_NAME") == "push" and completo:
             avisar("notice", f"Todavía no hay clave: el tablero se publica con los datos guardados. Para actualizarlos, guardá tu clave en {DONDE_SECRETO}.")
             return 0
         avisar("error", f"Falta tu clave de Argentina Data. Guardala en {DONDE_SECRETO}, y volvé a correr la actualización.")

@@ -100,7 +100,7 @@ function dibujar(g, lienzo, estado) {
   const rotulados = [...new Set(Array.from({ length: cuantos }, (_, n) => (cuantos === 1 ? 0 : Math.round((n * (idx.length - 1)) / (cuantos - 1)))))];
   for (const k of rotulados) {
     const [a, m] = g.fechas[idx[k]].split("-").map(Number);
-    const ancla = idx.length === 1 ? "middle" : k === 0 ? "start" : k === idx.length - 1 ? "end" : "middle";
+    const ancla = idx.length === 1 || (barras && banda > 70) ? "middle" : k === 0 ? "start" : k === idx.length - 1 ? "end" : "middle";
     const px = ancla === "start" ? izq : ancla === "end" ? ancho - MARGEN.derecha : x(k);
     dibujo.append(svg("text", { x: px, y: ALTO - 6, "text-anchor": ancla }, /^(anual)$/.test(g.frecuencia) ? a : `${MESES[m - 1]} ${a}`));
   }
@@ -183,7 +183,7 @@ function tarjeta(g, filtros, estado) {
   const caja = el("section", { class: "grafico" }, el("h2", {}, g.titulo));
   if (g.nota) caja.append(el("p", { class: "nota" }, g.nota));
   if (!g.series.length) {
-    caja.append(el("p", { class: "vacio" }, "Todavía no hay datos de este gráfico. Van a aparecer con la próxima actualización."));
+    caja.append(el("p", { class: "vacio" }, "Todavía no hay datos de este gráfico. Si no aparecen con la próxima actualización, el motivo está en la pestaña Actions del repo."));
     return { caja, redibujar() {} };
   }
   const unicos = (campo) => [...new Set(g.series.map((s) => s[campo]).filter(Boolean))].join(", ");
@@ -191,7 +191,14 @@ function tarjeta(g, filtros, estado) {
 
   const propio = { apagadas: new Set() };
   const lienzo = el("div", { class: "lienzo" });
-  const redibujar = () => dibujar(g, lienzo, { ...propio, anios: estado.anios });
+  const redibujar = () => {
+    try {
+      dibujar(g, lienzo, { ...propio, anios: estado.anios });
+    } catch (error) {
+      console.error(g.titulo, error);
+      lienzo.replaceChildren(el("p", { class: "vacio" }, "No se pudo dibujar este gráfico. Los datos están en la tabla."));
+    }
+  };
   if (g.series.length > 1) {
     caja.append(el("div", { class: "leyenda" }, ...g.series.map((s, i) => {
       if (!filtros.series) return el("span", {}, muestra(i), s.nombre);
@@ -207,9 +214,14 @@ function tarjeta(g, filtros, estado) {
   }
   const detalle = el("details", {}, el("summary", {}, "Ver los datos en una tabla"));
   detalle.addEventListener("toggle", () => { if (detalle.open && detalle.childElementCount === 1) detalle.append(tabla(g)); });
-  const ultimo = g.series.map((s) => s.ultimo_dato).sort().at(-1);
+  const ultimos = g.series.map((s) => `${rotulo(s.ultimo_dato, s.frecuencia)}`);
+  const ultimo = new Set(ultimos).size === 1 ? ultimos[0] : g.series.map((s, i) => `${s.nombre}, ${ultimos[i]}`).join("; ");
+  for (const s of g.series) {
+    if (s.estado === "discontinuada") caja.append(el("p", { class: "aviso" }, `⚠ La fuente dejó de publicar «${s.nombre}».`));
+    if (s.estado === "atrasada") caja.append(el("p", { class: "aviso" }, `⚠ «${s.nombre}» está atrasada: hace más de lo habitual que no trae datos nuevos.`));
+  }
   caja.append(lienzo, detalle, el("p", { class: "fuente" },
-    `Fuente: ${unicos("fuente")}. Último dato: ${rotulo(ultimo, g.frecuencia)}. `,
+    `Fuente: ${unicos("fuente")}. Último dato: ${ultimo}. `,
     el("a", { href: `datos/${g.archivo}.csv`, download: "" }, "Descargar CSV")));
   return { caja, redibujar };
 }
@@ -244,9 +256,7 @@ async function iniciar() {
     barra.append(...botones);
     barra.hidden = false;
   }
-  const cambio = t.graficos.map((g) => g.actualizado).filter(Boolean).sort().at(-1);
   const pie = document.getElementById("pie");
-  if (cambio) pie.append(`Último cambio en los datos: ${cambio.split("-").reverse().map(Number).join("/")}. `);
   if (t.repo) pie.append(el("a", { href: `https://github.com/${t.repo}` }, "Ver cómo está hecho este tablero"));
 
   todas();

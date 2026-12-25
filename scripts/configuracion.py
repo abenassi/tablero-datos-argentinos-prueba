@@ -10,7 +10,7 @@ MAX_SERIES = 8  # la paleta tiene ocho colores que se distinguen entre sí
 CALCULOS = {"valor": "value", "variacion": "pct_change", "variacion_anual": "pct_change_year"}
 FRECUENCIAS = ("mensual", "trimestral", "semestral", "anual")
 TIPOS = ("linea", "barras")
-CLAVES_PROHIBIDAS = ("clave", "key", "api_key", "apikey", "token", "secreto")
+PARECEN_CLAVE = ("clave", "key", "token", "secret")
 
 
 class ErrorDeConfiguracion(Exception):
@@ -34,6 +34,8 @@ def _mapa(lector, nodo):
 
 
 _Lector.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapa)
+# Las fechas se leen como texto: con una que no existe (2020-02-30), YAML corta con un error en inglés.
+_Lector.add_constructor("tag:yaml.org,2002:timestamp", yaml.SafeLoader.construct_yaml_str)
 
 
 def slug(texto):
@@ -45,7 +47,7 @@ def _campos(datos, permitidos, donde):
     if not isinstance(datos, dict):
         raise ErrorDeConfiguracion(f"{donde}: esperaba campos del tipo «nombre: valor». Revisá los espacios y los guiones.")
     for campo in datos:
-        if str(campo).lower() in CLAVES_PROHIBIDAS:
+        if any(p in str(campo).lower() for p in PARECEN_CLAVE):
             raise ErrorDeConfiguracion(
                 f"{donde}: la clave no va en {ARCHIVO}, que es público. Borrala, generá una clave nueva en tu panel "
                 "de Argentina Data (la que pegaste ya se vio) y guardá la nueva en Settings > Secrets and variables > Actions.")
@@ -75,14 +77,12 @@ def _si_no(datos, campo, donde):
 
 
 def _fecha(valor, donde):
-    if isinstance(valor, datetime.date):
-        return valor.strftime("%Y-%m-%d")
     texto = str(valor).strip()
     completa = texto + {4: "-01-01", 7: "-01"}.get(len(texto), "")
     try:
         return datetime.datetime.strptime(completa, "%Y-%m-%d").strftime("%Y-%m-%d")
     except ValueError:
-        raise ErrorDeConfiguracion(f"{donde}: «desde» va como 2020-01-01 (año, mes, día), no «{texto}».") from None
+        raise ErrorDeConfiguracion(f"{donde}: «desde: {texto}» no es una fecha válida. Va como 2020-01-31: año, mes y día.") from None
 
 
 def _opcion(datos, campo, opciones, defecto, donde):
@@ -140,7 +140,7 @@ def validar(crudo):
             "titulo": titulo,
             "nota": _texto(g, "nota", donde, obligatorio=False),
             "tipo": _opcion(g, "tipo", TIPOS, "linea", donde),
-            "desde": _fecha(g.get("desde", "2016-01-01"), donde),
+            "desde": _fecha(g.get("desde") or "2016-01-01", donde),
             "calculo": _opcion(g, "calculo", tuple(CALCULOS), "valor", donde),
             "frecuencia": _opcion(g, "frecuencia", FRECUENCIAS, None, donde),
             "series": lista,

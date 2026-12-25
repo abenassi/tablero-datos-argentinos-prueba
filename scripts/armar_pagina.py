@@ -31,11 +31,17 @@ def contenido(config, carpeta=CARPETA, repo=None):
     for g in config["graficos"]:
         ficha = indice.get(g["archivo"])
         ruta = os.path.join(carpeta, g["archivo"] + ".csv")
+        datos = {"series": []}
+        if ficha and os.path.exists(ruta):
+            try:
+                datos = {**ficha, **leer_csv(ruta)}
+            except (ValueError, IndexError):
+                avisar("warning", f"Gráfico «{g['titulo']}»: no pude leer {ruta}. Borralo y volvé a correr la actualización.")
         # Los nombres y las fuentes salen de la ficha guardada con los datos, no de tablero.yml: si la
         # última actualización falló, el gráfico dice qué serie está mostrando de verdad.
         graficos.append({
             "titulo": g["titulo"], "nota": g["nota"], "tipo": g["tipo"], "archivo": g["archivo"],
-            **({**ficha, **leer_csv(ruta)} if ficha and os.path.exists(ruta) else {"series": []}),
+            **datos,
         })
     return {"filtros": config["filtros"], "repo": repo, "graficos": graficos}
 

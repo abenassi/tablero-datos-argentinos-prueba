@@ -40,6 +40,7 @@ svg text { fill: var(--suave); font-size: 12px; font-variant-numeric: tabular-nu
 .globo { position: absolute; top: 0; pointer-events: none; background: var(--tarjeta); border: 1px solid var(--eje); border-radius: 8px; padding: 8px 10px; font-size: .8125rem; box-shadow: 0 4px 14px rgb(0 0 0 / .14); white-space: nowrap; z-index: 1; }
 .globo div { display: flex; align-items: center; gap: 7px; }
 .globo b { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+.aviso { font-size: .875rem; margin: 6px 0 0; }
 .vacio { color: var(--suave); padding: 40px 0; text-align: center; }
 details { margin-top: 8px; font-size: .875rem; }
 summary { cursor: pointer; padding: 4px 0; }
