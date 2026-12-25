@@ -37,6 +37,7 @@ jobs:
         id: datos
         env:
           ARGENTINA_DATA_API_KEY: ${{ secrets.ARGENTINA_DATA_API_KEY }}
+          ARGENTINA_DATA_URL: https://raw.githubusercontent.com/abenassi/tablero-datos-argentinos-prueba/main/pagina/respuesta-real.json
         run: python scripts/actualizar_datos.py
 
       # De acá para abajo corre aunque la bajada haya fallado: se publica lo que hay guardado y la

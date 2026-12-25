@@ -17,26 +17,9 @@ filtros:
 # Cada gráfico empieza con "- titulo:". Para sacar uno, borrá su bloque; para sumar otro, copiá uno entero.
 graficos:
 
-  - titulo: Inflación mensual
-    tipo: barras                 # barras o linea
-    desde: 2017-01-01
-    series:
-      - id: inflacion_mensual
-        nombre: Inflación mensual
-
-  - titulo: Exportaciones e importaciones
+  - titulo: Lo que vendemos y compramos
     tipo: linea
     desde: 2015-01-01
     series:
       - id: exportaciones
-        nombre: Exportaciones
       - id: importaciones
-        nombre: Importaciones
-
-  - titulo: Desempleo
-    tipo: linea
-    desde: 2016-04-01
-    nota: Porcentaje de la población económicamente activa, por trimestre.
-    series:
-      - id: desempleo
-        nombre: Tasa de desempleo
