@@ -1,0 +1,42 @@
+# Este archivo describe tu tablero. Es lo único que hace falta editar.
+#
+# Para cambiarlo desde la web: tocá el lápiz (arriba a la derecha), editá y apretá "Commit changes".
+# El tablero se actualiza solo en unos dos minutos.
+#
+# Dos cuidados: respetá los espacios al principio de cada renglón, y no pegues acá tu clave
+# (este archivo es público; la clave va en Settings > Secrets, como explica el README).
+
+titulo: Mi tablero de datos argentinos
+descripcion: Inflación, comercio exterior y empleo, con datos oficiales que se actualizan solos.
+
+# Botones que ve quien mira el tablero.
+filtros:
+  periodo: sí      # elegir último año, 5 años o todo
+  series: sí       # prender y apagar cada serie de un gráfico
+
+# Cada gráfico empieza con "- titulo:". Para sacar uno, borrá su bloque; para sumar otro, copiá uno entero.
+graficos:
+
+  - titulo: Inflación mensual
+    tipo: barras                 # barras o linea
+    desde: 2017-01-01
+    series:
+      - id: inflacion_mensual
+        nombre: Inflación mensual
+
+  - titulo: Exportaciones e importaciones
+    tipo: linea
+    desde: 2015-01-01
+    series:
+      - id: exportaciones
+        nombre: Exportaciones
+      - id: importaciones
+        nombre: Importaciones
+
+  - titulo: Desempleo
+    tipo: linea
+    desde: 2016-04-01
+    nota: Porcentaje de la población económicamente activa, por trimestre.
+    series:
+      - id: desempleo
+        nombre: Tasa de desempleo

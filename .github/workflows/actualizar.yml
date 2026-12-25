@@ -1,0 +1,80 @@
+name: Actualizar el tablero
+
+on:
+  schedule:
+    - cron: "37 22 * * *"   # todos los días a las 19:37 de Argentina
+  workflow_dispatch:        # botón "Run workflow"
+  push:                     # al editar tablero.yml (o cualquier otra cosa)
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "pruebas/**"]
+
+permissions:
+  contents: write    # guardar los CSV en el repo
+  pages: write       # publicar la página
+  id-token: write
+
+concurrency:
+  group: tablero
+  cancel-in-progress: false
+
+jobs:
+  tablero:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - run: pip install --quiet --disable-pip-version-check -r requirements.txt
+
+      - name: Bajar los datos
+        id: datos
+        env:
+          ARGENTINA_DATA_API_KEY: ${{ secrets.ARGENTINA_DATA_API_KEY }}
+        run: python scripts/actualizar_datos.py
+
+      # De acá para abajo corre aunque la bajada haya fallado: se publica lo que hay guardado y la
+      # corrida igual termina en rojo, con el motivo a la vista.
+      - name: Guardar los datos nuevos en el repo
+        if: ${{ !cancelled() && steps.datos.outcome != 'skipped' }}
+        run: |
+          git add datos
+          if git diff --cached --quiet; then echo "Sin datos nuevos."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Datos al $(TZ=America/Argentina/Buenos_Aires date +%Y-%m-%d)"
+          git pull -q --rebase && git push -q
+
+      - name: Armar la página
+        id: armar
+        if: ${{ !cancelled() && steps.datos.outcome != 'skipped' }}
+        run: python scripts/armar_pagina.py
+
+      - name: Ver si GitHub Pages está prendido
+        id: pages
+        if: ${{ !cancelled() && steps.armar.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = "workflow" ]; then
+            echo "listo=si" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          texto="Falta prender la página: en Settings > Pages, en Source, elegí GitHub Actions. Después corré de nuevo esta actualización."
+          echo "- ⚠️ $texto" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then echo "::notice::$texto"; else echo "::error::$texto"; exit 1; fi
+
+      - uses: actions/upload-pages-artifact@v5
+        if: ${{ !cancelled() && steps.pages.outputs.listo == 'si' }}
+        with:
+          path: _sitio
+
+      - name: Publicar la página
+        id: publicar
+        if: ${{ !cancelled() && steps.pages.outputs.listo == 'si' }}
+        uses: actions/deploy-pages@v5
