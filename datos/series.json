@@ -1,1 +1,56 @@
-{}
+{
+  "inflacion-mensual": {
+    "frecuencia": "mensual",
+    "series": [
+      {
+        "id": "inflacion_mensual",
+        "nombre": "Inflación mensual",
+        "serie_id": "indec:148.3_INIVELNAL_DICI_M_26",
+        "descripcion": "Inflación mensual: variación % del IPC nivel general nacional (INDEC), calculada sobre el índice «IPC. Nivel General Nacional. Base dic 2016. Mensual.»",
+        "fuente": "INDEC",
+        "unidad": "Variación mensual %",
+        "ultimo_dato": "2026-11-01"
+      }
+    ],
+    "actualizado": "2026-12-24"
+  },
+  "exportaciones-e-importaciones": {
+    "frecuencia": "mensual",
+    "series": [
+      {
+        "id": "exportaciones",
+        "nombre": "Exportaciones",
+        "serie_id": "indec:74.3_IET_0_M_16",
+        "descripcion": "Exportaciones totales. En millones de dólares.",
+        "fuente": "INDEC",
+        "unidad": "Millones de dólares",
+        "ultimo_dato": "2026-11-01"
+      },
+      {
+        "id": "importaciones",
+        "nombre": "Importaciones",
+        "serie_id": "indec:74.3_IIT_0_M_25",
+        "descripcion": "Importaciones totales. En millones de dólares.",
+        "fuente": "INDEC",
+        "unidad": "Millones de dólares",
+        "ultimo_dato": "2026-11-01"
+      }
+    ],
+    "actualizado": "2026-12-24"
+  },
+  "desempleo": {
+    "frecuencia": "trimestral",
+    "series": [
+      {
+        "id": "desempleo",
+        "nombre": "Tasa de desempleo",
+        "serie_id": "indec:45.2_ECTDT_0_T_33",
+        "descripcion": "Tasa de desempleo total. En porcentaje.",
+        "fuente": "INDEC",
+        "unidad": "Porcentaje",
+        "ultimo_dato": "2026-07-01"
+      }
+    ],
+    "actualizado": "2026-12-24"
+  }
+}

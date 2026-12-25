@@ -230,10 +230,13 @@ def actualizar(config, clave, carpeta=CARPETA, hoy=None, esperar=time.sleep):
         _escribir(ruta, texto)
         nuevo[g["archivo"]] = ficha
         print(f"{g['titulo']}: {'sin cambios' if igual else 'actualizado'}")
-    vigentes = {g["archivo"] + ".csv" for g in config["graficos"]}
-    for nombre in os.listdir(carpeta):
-        if nombre.endswith(".csv") and nombre not in vigentes:
-            os.remove(os.path.join(carpeta, nombre))
+    # Lo que ya no está en tablero.yml se borra recién cuando todo lo demás salió bien.
+    if errores:
+        nuevo = {**indice, **nuevo}
+    else:
+        for nombre in os.listdir(carpeta):
+            if nombre.endswith(".csv") and nombre[:-4] not in nuevo:
+                os.remove(os.path.join(carpeta, nombre))
     _escribir(ruta_indice, json.dumps(nuevo, ensure_ascii=False, indent=2) + "\n")
     return errores
 
